@@ -1,0 +1,49 @@
+# Local environment of notification-service: its own MySQL database (BD-01) and the API.
+# Usage: cp .env.example .env, fill in the passwords, then docker compose up --build
+services:
+  notification-db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-fixgo_notification}
+      MYSQL_USER: ${DB_USERNAME:-fixgo}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    # log-bin-trust-function-creators: lets the application user create the triggers of migration V2
+    # (binary logging is on in MySQL 8; without it CREATE TRIGGER needs SUPER, error 1419).
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci", "--log-bin-trust-function-creators=1"]
+    ports:
+      # Only reachable from this machine
+      - "127.0.0.1:${DB_HOST_PORT:-3308}:3306"
+    volumes:
+      - notification-db-data:/var/lib/mysql
+    healthcheck:
+      # TCP, not the socket: the socket answers before the server accepts connections from the network
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -P 3306 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  notification-service:
+    build: .
+    environment:
+      SERVER_PORT: ${SERVER_PORT:-8082}
+      DB_HOST: notification-db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-fixgo_notification}
+      DB_USERNAME: ${DB_USERNAME:-fixgo}
+      DB_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${SERVER_PORT:-8082}:${SERVER_PORT:-8082}"
+    depends_on:
+      notification-db:
+        condition: service_healthy
+    healthcheck:
+      # The JRE image has no curl or wget: bash opens a TCP connection and reads the status line.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${SERVER_PORT:-8082} && printf 'GET /actuator/health/readiness HTTP/1.0\\r\\n\\r\\n' >&3 && head -n1 <&3 | grep -q ' 200'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  notification-db-data:
