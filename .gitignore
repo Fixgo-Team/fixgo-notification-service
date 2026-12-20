@@ -1,0 +1,23 @@
+# Maven
+target/
+
+# Secrets: environment files and Firebase credentials
+.env
+.env.*
+!.env.example
+secrets/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
